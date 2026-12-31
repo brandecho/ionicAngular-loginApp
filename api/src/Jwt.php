@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 /** Minimal self-contained HS256 JWT — no Composer dependency. */
 final class Jwt {
-  public static function sign(array $claims): string {
+  public static function sign(array $claims, ?int $ttl = null): string {
     $header = ['alg' => 'HS256', 'typ' => 'JWT'];
     $claims['iat'] = time();
-    $claims['exp'] = time() + (int) cfg('jwt_ttl', 604800);
+    $claims['exp'] = time() + ($ttl ?? (int) cfg('jwt_ttl', 604800));
     $segments = [self::b64(json_encode($header)), self::b64(json_encode($claims))];
     $signing = implode('.', $segments);
     $sig = hash_hmac('sha256', $signing, (string) cfg('jwt_secret'), true);

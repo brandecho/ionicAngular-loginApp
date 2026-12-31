@@ -12,12 +12,14 @@ require __DIR__ . '/Jwt.php';
 require __DIR__ . '/Response.php';
 require __DIR__ . '/Twilio.php';
 require __DIR__ . '/Stripe.php';
+require __DIR__ . '/Pushwoosh.php';
 require __DIR__ . '/routes/Auth.php';
 require __DIR__ . '/routes/Members.php';
 require __DIR__ . '/routes/Venues.php';
 require __DIR__ . '/routes/Jotform.php';
 require __DIR__ . '/routes/Admin.php';
 require __DIR__ . '/routes/Payments.php';
+require __DIR__ . '/routes/Arrivals.php';
 
 function cfg(string $key, $default = null) {
   return $GLOBALS['CONFIG'][$key] ?? $default;
@@ -59,7 +61,8 @@ function bearerToken(): ?string {
 function requireAuth(): array {
   $token = bearerToken();
   $claims = $token ? Jwt::verify($token) : null;
-  if (!$claims) Response::error('unauthorized', 401);
+  // Scoped tokens (e.g. the phone's arrival-only token) are not a login.
+  if (!$claims || isset($claims['scope'])) Response::error('unauthorized', 401);
   return $claims;
 }
 

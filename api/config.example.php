@@ -25,6 +25,14 @@ return [
     'from_number'           => '', // or a single From number
   ],
 
+  // Pushwoosh (push alerts to venue teams). Leave blank to keep push dormant.
+  'pushwoosh' => [
+    'app_code'  => '',   // XXXXX-XXXXX, from the Pushwoosh Control Panel
+    'api_token' => '',   // SERVER API token. Secret: only ever goes in config.php
+  ],
+  'arrival_cooldown_minutes' => 240, // one alert per member per venue in this window
+  'arrival_max_age_minutes'  => 10,  // ignore crossings the phone reports later than this
+
   // Optional shared secret appended to the JotForm webhook URL (?token=...)
   'jotform_webhook_token' => '',
 

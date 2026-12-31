@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS members (
   do_not_share             TEXT         NULL,
   additional_notes         TEXT         NULL,
   consent_share_with_venues TINYINT(1)  NULL,
+  arrival_alerts           TINYINT(1)   NOT NULL DEFAULT 0,  -- opted in to geofence arrival alerts
   membership_photo_url     VARCHAR(255) NULL,
 
   -- Sections 7-11: acknowledgments / consent / certification
@@ -169,6 +170,20 @@ CREATE TABLE IF NOT EXISTS venue_requests (
   PRIMARY KEY (id),
   KEY idx_req_venue (venue_id, status),
   KEY idx_req_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ---------- VIP arrivals (geofence / "I'm here") ----------
+CREATE TABLE IF NOT EXISTS arrivals (
+  id          CHAR(36)   NOT NULL,
+  member_id   CHAR(36)   NOT NULL,
+  venue_id    CHAR(36)   NOT NULL,
+  kind        ENUM('nearby','arrived') NOT NULL,  -- nearby = geofence, arrived = "I'm here"
+  created_at  TIMESTAMP  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  arrived_at  DATETIME   NULL,
+  welcomed_at DATETIME   NULL,
+  PRIMARY KEY (id),
+  KEY idx_arrivals_venue (venue_id, created_at),
+  KEY idx_arrivals_member (member_id, venue_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ---------- notifications (in-app inbox) ----------

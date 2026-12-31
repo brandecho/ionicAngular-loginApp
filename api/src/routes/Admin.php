@@ -81,4 +81,70 @@ final class Admin {
     Db::run('UPDATE venues SET ' . implode(', ', $set) . ' WHERE id = :id', $params);
     Response::json(Db::one('SELECT * FROM venues WHERE id = :id', ['id' => $id]));
   }
+
+  // ---------------- who can go where, and who gets alerted ----------------
+
+  /** GET /api/admin/members/{id}/venues — ids of venues this member may enter. */
+  public static function memberVenues(string $id): void {
+    requireAdmin();
+    $rows = Db::all('SELECT venue_id FROM member_venue_access WHERE member_id = :m', ['m' => $id]);
+    Response::json(array_column($rows, 'venue_id'));
+  }
+
+  /** PUT /api/admin/members/{id}/venues {venueIds:[...]} — replace the member's access list. */
+  public static function setMemberVenues(string $id): void {
+    requireAdmin();
+    $ids = body()['venueIds'] ?? null;
+    if (!is_array($ids)) Response::error('venueIds must be a list', 400);
+    if (!Db::one('SELECT id FROM members WHERE id = :id', ['id' => $id])) Response::error('not found', 404);
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    Db::run('DELETE FROM member_venue_access WHERE member_id = :m', ['m' => $id]);
+    foreach (array_unique($ids) as $v) {
+      // SELECT keeps out ids that aren't real venues.
+      Db::run('INSERT INTO member_venue_access (member_id, venue_id) SELECT :m, id FROM venues WHERE id = :v',
+        ['m' => $id, 'v' => (string) $v]);
+    }
+    $pdo->commit();
+    self::memberVenues($id);
+  }
+
+  /** GET /api/admin/venues/{id}/team — the people alerted when a VIP is near. */
+  public static function venueTeam(string $id): void {
+    requireAdmin();
+    Response::json(Arrivals::team($id));
+  }
+
+  /** POST /api/admin/venues/{id}/team {name,email,phone,password,role} — new owner/manager login. */
+  public static function addTeamMember(string $id): void {
+    requireAdmin();
+    if (!Db::one('SELECT id FROM venues WHERE id = :id', ['id' => $id])) Response::error('venue not found', 404);
+    $b = body();
+    $name = trim((string) ($b['name'] ?? ''));
+    $email = trim((string) ($b['email'] ?? ''));
+    $password = (string) ($b['password'] ?? '');
+    $role = $b['role'] ?? 'manager';
+    if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) Response::error('a name and valid email are required', 400);
+    if (strlen($password) < 8) Response::error('password must be at least 8 characters', 400);
+    if (!in_array($role, ['owner', 'manager'], true)) Response::error('role must be owner or manager', 400);
+    if (Db::one('SELECT id FROM accounts WHERE email = :e', ['e' => $email])) Response::error('that email already has an account', 409);
+    Db::run(
+      'INSERT INTO accounts (id, role, name, email, phone, password_hash, venue_id)
+       VALUES (:id, :role, :name, :email, :phone, :hash, :v)',
+      ['id' => uuid4(), 'role' => $role, 'name' => $name, 'email' => $email,
+       'phone' => trim((string) ($b['phone'] ?? '')) ?: null,
+       'hash' => password_hash($password, PASSWORD_BCRYPT), 'v' => $id]
+    );
+    Response::json(Arrivals::team($id), 201);
+  }
+
+  /** POST /api/admin/venues/{id}/test-alert — check push setup without anyone walking anywhere. */
+  public static function testAlert(string $id): void {
+    requireAdmin();
+    $venue = Db::one('SELECT * FROM venues WHERE id = :id', ['id' => $id]);
+    if (!$venue) Response::error('venue not found', 404);
+    Response::json(Arrivals::alertTeam($venue, 'Test alert',
+      "This is a test from My VIP Clubs for {$venue['name']}.",
+      ['screen' => 'venue-portal', 'venueId' => $id], uuid4()));
+  }
 }
