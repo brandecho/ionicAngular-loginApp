@@ -10,10 +10,11 @@ import {
   IonIcon,
 } from '@ionic/angular/standalone';
 import { VipService } from '../vip.service';
+import { ApiService } from '../api/api.service';
 import { AccountService } from '../accounts/account.service';
 import { NotificationService } from '../notify/notification.service';
 
-type Step = 'select' | 'locating' | 'notifying' | 'notified';
+type Step = 'select' | 'locating' | 'notifying' | 'notified' | 'failed';
 
 @Component({
   selector: 'app-checkin',
@@ -39,14 +40,29 @@ type Step = 'select' | 'locating' | 'notifying' | 'notified';
 
     <ion-content [fullscreen]="true">
       <div class="page">
-        @if (step() === 'select') {
-          <p class="lead">Which venue are you headed to?</p>
+        @if (live && step() !== 'select') {
+          <div class="radar" [class.done]="step() !== 'notifying'">
+            <div class="pulse"></div>
+            <div class="dot">
+              <ion-icon [name]="step() === 'notified' ? 'checkmark-circle' : step() === 'failed' ? 'close-outline' : 'notifications-outline'"></ion-icon>
+            </div>
+          </div>
+          <h2 class="status" role="status">{{ step() === 'notifying' ? 'Alerting ' + venueName() + '…' : liveTitle() }}</h2>
+          @if (step() !== 'notifying') { <p class="live-note">{{ liveNote() }}</p> }
+          @if (step() === 'failed') {
+            <button class="open" (click)="start(selectedVenueId())">Try again</button>
+          }
+        } @else if (step() === 'select') {
+          <p class="lead">{{ live ? 'Which venue are you at?' : 'Which venue are you headed to?' }}</p>
+          @if (live && !vip.favoriteVenues().length) {
+            <p class="live-note">You’re not on a venue’s list yet. Once My VIP Clubs approves you for one, it shows up here.</p>
+          }
           @for (v of vip.favoriteVenues(); track v.id) {
             <button class="pick" (click)="start(v.id)">
               <span class="art">{{ v.image }}</span>
               <span class="txt">
                 <span class="name">{{ v.name }}</span>
-                <span class="dist"><ion-icon name="location-outline"></ion-icon> {{ v.distanceMiles }} mi away</span>
+                <span class="dist"><ion-icon name="location-outline"></ion-icon> {{ live ? v.neighborhood || v.city : v.distanceMiles + ' mi away' }}</span>
               </span>
               <ion-icon class="go" name="navigate-outline"></ion-icon>
             </button>
@@ -131,6 +147,7 @@ type Step = 'select' | 'locating' | 'notifying' | 'notified';
       @keyframes ping { 0% { transform: scale(0.5); opacity: 0.7; } 100% { transform: scale(1); opacity: 0; } }
 
       .status { color: #fff; font-size: 20px; font-weight: 800; margin: 8px 0 22px; }
+      .live-note { color: var(--vip-muted); font-size: 15px; margin: 0 auto 22px; max-width: 360px; }
       .steps { text-align: left; display: flex; flex-direction: column; gap: 12px; margin: 0 auto; max-width: 380px; }
       .s { display: flex; align-items: center; gap: 10px; color: var(--vip-muted); font-size: 14px; transition: color 0.3s; }
       .s.on { color: var(--vip-text); }
@@ -160,8 +177,14 @@ export class CheckinPage implements OnDestroy {
   private notify = inject(NotificationService);
   private router = inject(Router);
 
+  /** Signed in for real (as opposed to a demo persona). */
+  readonly live = inject(ApiService).isLoggedIn();
+  private api = inject(ApiService);
+  liveTitle = signal('');
+  liveNote = signal('');
+
   step = signal<Step>('select');
-  private selectedVenueId = signal<string>('');
+  selectedVenueId = signal<string>('');
   private timers: ReturnType<typeof setTimeout>[] = [];
 
   // Bound from ?venue= query param via withComponentInputBinding.
@@ -182,6 +205,10 @@ export class CheckinPage implements OnDestroy {
 
   start(venueId: string): void {
     this.selectedVenueId.set(venueId);
+    if (this.live) {
+      void this.arrive(venueId);
+      return;
+    }
     this.step.set('locating');
     this.timers.push(setTimeout(() => this.step.set('notifying'), 1400));
     this.timers.push(
@@ -191,6 +218,31 @@ export class CheckinPage implements OnDestroy {
         this.step.set('notified');
       }, 2800),
     );
+  }
+
+  private async arrive(venueId: string): Promise<void> {
+    this.step.set('notifying');
+    try {
+      const r = await this.api.arrive(venueId);
+      if (r.alerted || r.reason === 'already_alerted') {
+        this.liveTitle.set(`${this.venueName()} knows you’re here`);
+        this.liveNote.set('Their team has your name and is expecting you.');
+        this.step.set('notified');
+        return;
+      }
+      this.liveTitle.set('We couldn’t alert the venue');
+      this.liveNote.set(
+        r.reason === 'not_approved'
+          ? 'Your membership is still being reviewed. Alerts start once you’re approved.'
+          : r.reason === 'no_access'
+            ? `You’re not on the list at ${this.venueName()} yet.`
+            : 'Nobody on their team could be reached. Please check in with the host.',
+      );
+    } catch {
+      this.liveTitle.set('We couldn’t alert the venue');
+      this.liveNote.set('Check your connection and try again.');
+    }
+    this.step.set('failed');
   }
 
   private notifyVenueArrival(venueId: string, eta: number): void {

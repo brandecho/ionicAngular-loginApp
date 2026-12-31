@@ -14,8 +14,7 @@ import { VipService } from '../vip.service';
 import { AccountService } from '../accounts/account.service';
 import { Account } from '../accounts/account.models';
 import { ApiService } from '../api/api.service';
-import { ApiAccount } from '../api/api.models';
-import { toMember, toVenue } from '../api/api.mappers';
+import { SessionService } from '../session.service';
 
 interface DemoPersona {
   accountId: string;
@@ -108,6 +107,7 @@ export class LoginPage {
   private vip = inject(VipService);
   private accounts = inject(AccountService);
   private api = inject(ApiService);
+  private session = inject(SessionService);
   private router = inject(Router);
   private toast = inject(ToastController);
 
@@ -136,7 +136,7 @@ export class LoginPage {
     try {
       // 1) Try the real backend (api.myvipclubs.com).
       const acct = await this.api.login({ email, password });
-      await this.enterLive(acct);
+      await this.router.navigateByUrl(await this.session.begin(acct));
       return;
     } catch (err) {
       // 2) Fall back to the built-in demo accounts (owner/manager/admin, etc.).
@@ -148,27 +148,6 @@ export class LoginPage {
       await this.showError(this.loginErrorMessage(err));
     } finally {
       this.busy = false;
-    }
-  }
-
-  /** Route a member signed in against the live API. */
-  private async enterLive(acct: ApiAccount): Promise<void> {
-    // Load the live venue catalogue for everyone.
-    try {
-      this.vip.setVenues((await this.api.venues()).map(toVenue));
-    } catch {
-      /* keep whatever venues we already have */
-    }
-    if (acct.role === 'member') {
-      const row = await this.api.me();
-      this.vip.setCurrentMember(toMember(row));
-      this.router.navigateByUrl('/tabs/home');
-    } else if (acct.role === 'owner' || acct.role === 'manager') {
-      this.router.navigateByUrl(acct.venueId ? `/venue-portal/${acct.venueId}` : '/venue-portal');
-    } else if (acct.role === 'admin') {
-      this.router.navigateByUrl('/admin');
-    } else {
-      this.router.navigateByUrl('/tabs/home');
     }
   }
 
@@ -198,6 +177,7 @@ export class LoginPage {
 
   /** Route a signed-in account to the right home by role. */
   private enter(acct: Account): void {
+    this.api.logout(); // demo personas never act on a real account
     switch (acct.role) {
       case 'member':
         this.vip.login(acct.email, acct.password);

@@ -1,8 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { IonApp, IonRouterOutlet } from '@ionic/angular/standalone';
-import { PushService } from './native/push.service';
-import { GeofenceService } from './native/geofence.service';
-import { isCordova } from './native/platform';
+import { SessionService } from './session.service';
 
 @Component({
   selector: 'app-root',
@@ -15,13 +14,13 @@ import { isCordova } from './native/platform';
   `,
 })
 export class App implements OnInit {
-  private push = inject(PushService);
-  private geofence = inject(GeofenceService);
+  private session = inject(SessionService);
+  private router = inject(Router);
 
-  ngOnInit(): void {
-    // No-ops on the web; initialise Pushwoosh + geofencing inside Cordova.
-    if (!isCordova()) return;
-    this.push.init();
-    this.geofence.init();
+  async ngOnInit(): Promise<void> {
+    // Opened on a specific screen (e.g. coming back from Stripe)? Stay there.
+    const openedOnStart = ['', '#', '#/', '#/login'].includes(location.hash);
+    const url = await this.session.restore();
+    if (url && openedOnStart) await this.router.navigateByUrl(url);
   }
 }

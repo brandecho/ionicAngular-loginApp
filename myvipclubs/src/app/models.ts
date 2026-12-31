@@ -134,6 +134,8 @@ export interface Member {
   memberSince: number; // year
   /** Level set by an admin (members.tier). Overrides the spend-based tier. */
   assignedTier?: TierId;
+  /** Opted in to alerting venues when nearby. */
+  arrivalAlerts?: boolean;
   photo: string; // emoji stand-in for avatar
   totalSpent: number;
   totalTips: number;

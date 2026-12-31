@@ -1,102 +1,83 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, NgZone, inject } from '@angular/core';
+import { Capacitor } from '@capacitor/core';
 import { Router } from '@angular/router';
-import { VipService } from '../vip.service';
-import { PUSHWOOSH_CONFIG } from './pushwoosh.config';
-import { getPushwoosh, isCordova, whenDeviceReady } from './platform';
+import { Pushwoosh } from 'pushwoosh-capacitor-plugin';
+import { environment } from '../../environments/environment';
 
 /**
- * Wraps the Pushwoosh Cordova plugin.
+ * Receives push alerts through Pushwoosh. The device is registered under the
+ * signed-in account's id, which is how the server addresses a venue's team.
  *
- * Responsibilities:
- *  - initialise Pushwoosh and register the device for push,
- *  - tag the device with the signed-in member id so the backend can target it,
- *  - route an opened push to the right screen (e.g. a manager opening the
- *    "VIP arriving" recognition alert deep-links to /manager/:memberId).
- *
- * All calls are guarded: on the web this class is inert.
+ * Does nothing in a browser, or until environment.pushwooshAppCode is set.
  */
 @Injectable({ providedIn: 'root' })
 export class PushService {
   private router = inject(Router);
-  private vip = inject(VipService);
+  private zone = inject(NgZone);
+  private started = false;
+  private signedIn = false;
+  /** Where a tapped push wants to go, if it was tapped before sign-in was restored. */
+  private pendingUrl: string | null = null;
 
-  private pushToken: string | null = null;
-  private initialised = false;
-
-  async init(): Promise<void> {
-    if (this.initialised || !isCordova()) return;
-    this.initialised = true;
-
-    await whenDeviceReady();
-    const pw = getPushwoosh();
-    if (!pw) return;
-
-    // Listen for pushes before registering so nothing is missed.
-    document.addEventListener('push-notification', (event: any) => {
-      this.handlePush(event?.notification);
-    });
-
-    pw.onDeviceReady({
-      appid: PUSHWOOSH_CONFIG.appId,
-      projectid: PUSHWOOSH_CONFIG.projectId,
-    });
-
-    pw.registerDevice(
-      (status) => {
-        this.pushToken = status.pushToken;
-        this.tagCurrentMember();
-      },
-      (error) => console.warn('[Pushwoosh] register failed', error),
-    );
+  private get available(): boolean {
+    return Capacitor.isNativePlatform() && !!environment.pushwooshAppCode;
   }
 
-  /** Tag this device with the member id so pushes can target this person. */
-  tagCurrentMember(): void {
-    const pw = getPushwoosh();
-    if (!pw) return;
-    const member = this.vip.member();
+  /** Call once at launch, so a push that opened the app isn't missed. */
+  start(): void {
+    if (this.started || !this.available) return;
+    this.started = true;
+    Pushwoosh.pushOpenedCallback((event, error) => {
+      if (error || !event) return;
+      const url = targetUrl(event.notification);
+      if (url) this.zone.run(() => this.open(url));
+    });
+    Pushwoosh.onDeviceReady({ appid: environment.pushwooshAppCode });
+  }
+
+  /** Link this phone to the signed-in account. Returns a waiting deep link, if any. */
+  signIn(accountId: string): string | null {
+    this.signedIn = true;
+    if (this.available) {
+      Pushwoosh.setUserId(accountId);
+      Pushwoosh.registerDevice().catch((e) => console.warn('[push] register failed', e));
+    }
+    const url = this.pendingUrl;
+    this.pendingUrl = null;
+    return url;
+  }
+
+  /** Stop alerts on this phone, so a signed-out phone never shows VIP names. */
+  async signOut(): Promise<void> {
+    this.signedIn = false;
+    this.pendingUrl = null;
+    if (!this.available) return;
+    await Pushwoosh.unregisterDevice().catch((e) => console.warn('[push] unregister failed', e));
+  }
+
+  private open(url: string): void {
+    if (this.signedIn) this.router.navigateByUrl(url);
+    else this.pendingUrl = url;
+  }
+}
+
+/** Android delivers the push as a JSON string, iOS as an object; custom data may itself be a string. */
+export function targetUrl(notification: unknown): string | null {
+  const n = parse(notification);
+  const data = parse(n?.['userdata'] ?? n?.['u']);
+  const id = (key: string) => (data?.[key] ? encodeURIComponent(String(data[key])) : '');
+  if (data?.['screen'] === 'arrival' && id('arrivalId')) return `/arrival/${id('arrivalId')}`;
+  if (data?.['screen'] === 'venue-portal' && id('venueId')) return `/venue-portal/${id('venueId')}`;
+  return null;
+}
+
+function parse(v: unknown): Record<string, unknown> | null {
+  if (typeof v === 'string') {
     try {
-      pw.setUserId(member.id);
-      pw.setTags({ memberId: member.id, tier: this.vip.currentTier().id });
-    } catch (e) {
-      console.warn('[Pushwoosh] tagging failed', e);
+      v = JSON.parse(v);
+    } catch {
+      return null;
     }
   }
-
-  getToken(): string | null {
-    return this.pushToken;
-  }
-
-  /**
-   * Handle a received / opened push. Pushwoosh delivers a `userdata` payload;
-   * we use it to deep-link. Expected shapes:
-   *   { screen: 'manager', memberId: 'm1', venueId: 'v2' }
-   *   { screen: 'venue', venueId: 'v2' }
-   */
-  private handlePush(notification: PushwooshNotification | undefined): void {
-    if (!notification) return;
-    const opened = notification.onStart === true; // tapped, not just received
-    let data = notification.userdata;
-    if (typeof data === 'string') {
-      try {
-        data = JSON.parse(data);
-      } catch {
-        data = undefined;
-      }
-    }
-    if (!opened || !data) return;
-
-    switch (data.screen) {
-      case 'manager':
-        this.router.navigate(['/manager', data.memberId ?? this.vip.member().id], {
-          queryParams: data.venueId ? { venue: data.venueId } : {},
-        });
-        break;
-      case 'venue':
-        if (data.venueId) this.router.navigate(['/venue', data.venueId]);
-        break;
-      default:
-        this.router.navigateByUrl('/tabs/home');
-    }
-  }
+  return v && typeof v === 'object' ? (v as Record<string, unknown>) : null;
 }

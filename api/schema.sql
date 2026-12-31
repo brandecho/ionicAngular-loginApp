@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS venues (
   city             VARCHAR(120) NULL,
   lat              DECIMAL(10,7) NULL,
   lng              DECIMAL(10,7) NULL,
-  geofence_radius  INT          NULL DEFAULT 250,
+  geofence_radius  INT          NULL DEFAULT 500,
   tier_required    ENUM('silver','gold','platinum','black','noir') NOT NULL DEFAULT 'silver',
   status           ENUM('pending','active','declined') NOT NULL DEFAULT 'pending',
   owner_account_id CHAR(36)     NULL,

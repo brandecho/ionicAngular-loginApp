@@ -43,7 +43,7 @@
   <div id="loginCard" class="card" style="max-width:420px;margin:40px auto;">
     <h2>Admin sign in</h2>
     <label>Email</label><input id="email" value="admin@myvipclubs.app">
-    <label>Password</label><input id="password" type="password" value="admin123">
+    <label>Password</label><input id="password" type="password">
     <div class="rowbtns"><button onclick="login()">Sign in</button></div>
     <div id="loginMsg" class="msg"></div>
   </div>
@@ -79,6 +79,7 @@
           <div><label>Total tips</label><input id="m_total_tips" type="number"></div>
           <div><label>Member since (year)</label><input id="m_member_since" type="number"></div>
         </div>
+        <label>On the list at</label><div id="m_venues"></div>
         <div class="rowbtns"><button onclick="saveMember()">Save member</button><button class="sec" onclick="hide('memberEdit')">Close</button></div>
         <div id="memberMsg" class="msg"></div>
       </div>
@@ -105,9 +106,23 @@
           <div><label>Status</label><select id="v_status"><option>active</option><option>pending</option><option>declined</option></select></div>
           <div><label>Latitude</label><input id="v_lat" type="number" step="any"></div>
           <div><label>Longitude</label><input id="v_lng" type="number" step="any"></div>
+          <div><label>Alert distance (meters)</label><input id="v_geofence_radius" type="number" min="100" max="5000" step="50"></div>
         </div>
         <div class="rowbtns"><button onclick="saveVenue()">Save venue</button><button class="sec" onclick="hide('venueEdit')">Close</button></div>
         <div id="venueMsg" class="msg"></div>
+        <div id="teamBox" class="hidden" style="margin-top:22px">
+          <h2>Who gets VIP alerts</h2>
+          <table><tbody id="teamBody"></tbody></table>
+          <div class="grid">
+            <div><label>Name</label><input id="t_name"></div>
+            <div><label>Email (their login)</label><input id="t_email" type="email" autocomplete="off"></div>
+            <div><label>Mobile</label><input id="t_phone" type="tel"></div>
+            <div><label>Role</label><select id="t_role"><option value="manager">Manager</option><option value="owner">Owner</option></select></div>
+            <div style="grid-column:1/3"><label>Starting password (8+ characters)</label><input id="t_password" type="text" autocomplete="off"></div>
+          </div>
+          <div class="rowbtns"><button onclick="addTeam()">Add to team</button><button class="sec" onclick="testAlert()">Send test alert</button></div>
+          <div id="teamMsg" class="msg"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -168,6 +183,7 @@
     editingMemberId = id; const m = r.data;
     for (const f of ['first_name','last_name','email','phone','tier','application_status','preferred_beverages','preferred_seating','dietary_restrictions','music','total_spent','total_tips','member_since'])
       sv('m_' + f, m[f]);
+    await loadMemberVenues(id);
     shown('memberEdit'); $('memberEdit').scrollIntoView({ behavior:'smooth' });
     msg('memberMsg', '', false); $('memberMsg').textContent='';
   }
@@ -177,7 +193,52 @@
       body[f] = gv('m_' + f);
     const r = await call('PATCH', '/admin/members/' + editingMemberId, body);
     if (r.status >= 400) return msg('memberMsg', (r.data.error || 'Save failed'), true);
+    const venueIds = [...document.querySelectorAll('#m_venues input:checked')].map((i) => i.value);
+    const a = await call('PUT', '/admin/members/' + editingMemberId + '/venues', { venueIds });
+    if (a.status >= 400) return msg('memberMsg', 'Details saved, but the venue list was not: ' + (a.data.error || 'error'), true);
     msg('memberMsg', 'Saved ✓', false); loadMembers();
+  }
+
+  async function loadMemberVenues(id) {
+    const [vs, mine] = await Promise.all([call('GET', '/admin/venues'), call('GET', '/admin/members/' + id + '/venues')]);
+    const box = $('m_venues'); box.textContent = '';
+    for (const v of Array.isArray(vs.data) ? vs.data : []) {
+      const l = document.createElement('label'); l.style.cssText = 'text-transform:none;letter-spacing:0;font-size:14px;color:#eee';
+      const i = document.createElement('input'); i.type = 'checkbox'; i.value = v.id; i.style.cssText = 'width:auto;margin-right:8px';
+      i.checked = Array.isArray(mine.data) && mine.data.includes(v.id);
+      l.append(i, v.name); box.append(l);
+    }
+  }
+
+  // ---- venue team + alerts ----
+  function drawTeam(people) {
+    const b = $('teamBody'); b.textContent = '';
+    if (!people.length) b.innerHTML = '<tr><td class="muted">Nobody yet. Add at least one person or alerts have nowhere to go.</td></tr>';
+    for (const p of people) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${esc(p.name)}</td><td>${esc(p.email)}</td><td>${esc(p.phone || '—')}</td><td>${esc(p.role)}</td>`;
+      b.append(tr);
+    }
+  }
+  async function loadTeam() {
+    $('teamBox').classList.toggle('hidden', !editingVenueId); $('teamMsg').textContent = '';
+    if (!editingVenueId) return;
+    const r = await call('GET', '/admin/venues/' + editingVenueId + '/team');
+    drawTeam(Array.isArray(r.data) ? r.data : []);
+  }
+  async function addTeam() {
+    const body = {}; for (const f of ['name','email','phone','role','password']) body[f] = gv('t_' + f);
+    const r = await call('POST', '/admin/venues/' + editingVenueId + '/team', body);
+    if (r.status >= 400) return msg('teamMsg', r.data.error || 'Could not add them', true);
+    drawTeam(r.data); for (const f of ['name','email','phone','password']) sv('t_' + f, '');
+    msg('teamMsg', 'Added ✓ They can sign in to the app now.', false);
+  }
+  const WHY = { no_team: 'Add someone to this venue’s team first.', push_not_configured: 'Pushwoosh isn’t set up in config.php yet.',
+    'push_No recipients found': 'Nobody on this team has signed in on the phone app yet.' };
+  async function testAlert() {
+    const r = await call('POST', '/admin/venues/' + editingVenueId + '/test-alert');
+    if (r.data.alerted) return msg('teamMsg', `Sent by ${r.data.via === 'sms' ? 'text' : 'push'} to ${r.data.people} ${r.data.people === 1 ? 'person' : 'people'} ✓`, false);
+    msg('teamMsg', 'Not sent. ' + (WHY[r.data.reason] || r.data.reason || r.data.error || 'Unknown error'), true);
   }
 
   // ---- venues ----
@@ -195,19 +256,21 @@
     }
   }
   function fillVenue(v) {
-    for (const f of ['name','type','address','neighborhood','city','tier_required','status','lat','lng']) sv('v_' + f, v[f]);
+    for (const f of ['name','type','address','neighborhood','city','tier_required','status','lat','lng','geofence_radius']) sv('v_' + f, v[f]);
+    loadTeam();
   }
   function editVenue(v) { editingVenueId = v.id; $('venueEditTitle').textContent = 'Edit venue'; fillVenue(v); shown('venueEdit'); $('venueEdit').scrollIntoView({behavior:'smooth'}); $('venueMsg').textContent=''; }
-  function newVenue() { editingVenueId = null; $('venueEditTitle').textContent = 'Add venue'; fillVenue({ tier_required:'silver', status:'active' }); shown('venueEdit'); $('venueEdit').scrollIntoView({behavior:'smooth'}); $('venueMsg').textContent=''; }
+  function newVenue() { editingVenueId = null; $('venueEditTitle').textContent = 'Add venue'; fillVenue({ tier_required:'silver', status:'active', geofence_radius:500 }); shown('venueEdit'); $('venueEdit').scrollIntoView({behavior:'smooth'}); $('venueMsg').textContent=''; }
   async function saveVenue() {
     const body = {};
-    for (const f of ['name','type','address','neighborhood','city','tier_required','status','lat','lng']) body[f] = gv('v_' + f);
+    for (const f of ['name','type','address','neighborhood','city','tier_required','status']) body[f] = gv('v_' + f);
+    for (const f of ['lat','lng','geofence_radius']) body[f] = gv('v_' + f) === '' ? null : gv('v_' + f);
     const r = editingVenueId
       ? await call('PATCH', '/admin/venues/' + editingVenueId, body)
       : await call('POST', '/admin/venues', body);
     if (r.status >= 400) return msg('venueMsg', (r.data.error || 'Save failed'), true);
     msg('venueMsg', 'Saved ✓', false); loadVenues();
-    if (!editingVenueId && r.data.id) editingVenueId = r.data.id;
+    if (!editingVenueId && r.data.id) { editingVenueId = r.data.id; loadTeam(); }
   }
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }

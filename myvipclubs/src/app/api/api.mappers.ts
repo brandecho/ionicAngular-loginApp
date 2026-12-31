@@ -88,6 +88,7 @@ export function toMember(r: ApiMemberRow): Member {
       const t = str(r.tier) as TierId;
       return TIERS.includes(t) ? t : undefined;
     })(),
+    arrivalAlerts: bool(r.arrival_alerts),
     photo: '🕶️',
     totalSpent: num(r.total_spent),
     totalTips: num(r.total_tips),
@@ -156,6 +157,6 @@ export function toVenue(r: ApiVenueRow): Venue {
     distanceMiles: 1,
     lat: num(r.lat),
     lng: num(r.lng),
-    geofenceRadius: num(r.geofence_radius) || 250,
+    geofenceRadius: num(r.geofence_radius) || 500,
   };
 }

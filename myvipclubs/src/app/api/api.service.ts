@@ -2,7 +2,14 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
-import { ApiAccount, ApiAuthResponse, ApiMemberRow, ApiVenueRow } from './api.models';
+import {
+  ApiAccount,
+  ApiArrivalCard,
+  ApiArrivalResult,
+  ApiAuthResponse,
+  ApiMemberRow,
+  ApiVenueRow,
+} from './api.models';
 
 const TOKEN_KEY = 'mvc_token';
 const ACCOUNT_KEY = 'mvc_account';
@@ -126,7 +133,51 @@ export class ApiService {
     );
   }
 
+  // ---------------- arrivals ----------------
+  /** Venues the signed-in member is on the list for. */
+  myVenues(): Promise<ApiVenueRow[]> {
+    return this.get('/members/me/venues');
+  }
+
+  /** Opt in; returns the token the phone's geofences report with. */
+  enableArrivalAlerts(): Promise<{ token: string; venues: ApiVenueRow[] }> {
+    return this.post('/members/me/arrival-alerts');
+  }
+
+  disableArrivalAlerts(): Promise<unknown> {
+    return firstValueFrom(
+      this.http.delete(`${this.base}/members/me/arrival-alerts`, { headers: this.authHeaders() }),
+    );
+  }
+
+  /** The member tapped "I'm here". */
+  arrive(venueId: string): Promise<ApiArrivalResult> {
+    return this.post('/arrivals', { venueId });
+  }
+
+  venueArrivals(venueId: string): Promise<ApiArrivalCard[]> {
+    return this.get(`/venues/${venueId}/arrivals`);
+  }
+
+  arrival(id: string): Promise<ApiArrivalCard> {
+    return this.get(`/arrivals/${id}`);
+  }
+
+  welcome(id: string): Promise<ApiArrivalCard> {
+    return this.post(`/arrivals/${id}/welcome`);
+  }
+
   // ---------------- helpers ----------------
+  private get<T>(path: string): Promise<T> {
+    return firstValueFrom(this.http.get<T>(this.base + path, { headers: this.authHeaders() }));
+  }
+
+  private post<T>(path: string, body: unknown = {}): Promise<T> {
+    return firstValueFrom(
+      this.http.post<T>(this.base + path, body, { headers: this.authHeaders() }),
+    );
+  }
+
   private setSession(res: ApiAuthResponse): void {
     this._token.set(res.token);
     this._account.set(res.account);

@@ -14,9 +14,13 @@ import {
   IonItem,
   IonList,
   IonTextarea,
+  IonToggle,
+  AlertController,
   ToastController,
 } from '@ionic/angular/standalone';
 import { VipService } from '../vip.service';
+import { ArrivalAlertsService } from '../native/arrival-alerts.service';
+import { SessionService } from '../session.service';
 import { TierBadgeComponent } from '../components/tier-badge.component';
 import { MemberPreferences } from '../models';
 import { ApiService } from '../api/api.service';
@@ -26,6 +30,7 @@ import { BasicInfoDraft, basicToPatch, prefsToPatch, toMember } from '../api/api
   selector: 'app-profile',
   standalone: true,
   imports: [
+    IonToggle,
     FormsModule,
     CurrencyPipe,
     IonContent,
@@ -82,6 +87,15 @@ import { BasicInfoDraft, basicToPatch, prefsToPatch, toMember } from '../api/api
           <span class="ac-text"><b>Membership application</b><small>Apply, or update your application details</small></span>
           <ion-icon name="chevron-forward-outline"></ion-icon>
         </button>
+
+        @if (api.isLoggedIn()) {
+          <div class="alerts">
+            <ion-toggle [checked]="arrivals.active()" [disabled]="!arrivals.supported || togglingAlerts()" (ionChange)="toggleAlerts($event)">
+              Arrival alerts
+            </ion-toggle>
+            <small>{{ arrivals.supported ? 'Let your venues know when you’re close, even with the app closed.' : 'Available in the My VIP Clubs phone app.' }}</small>
+          </div>
+        }
 
         <div class="section-label">
           Basic information
@@ -213,6 +227,9 @@ import { BasicInfoDraft, basicToPatch, prefsToPatch, toMember } from '../api/api
   styles: [
     `
       .page { padding: 8px 18px 28px; max-width: 620px; margin: 0 auto; }
+      .alerts { margin: 14px 0 4px; padding: 14px 16px; border-radius: 16px; background: var(--vip-surface); border: 1px solid var(--vip-border); }
+      .alerts ion-toggle { width: 100%; color: #fff; font-weight: 700; --track-background-checked: var(--vip-gold); }
+      .alerts small { display: block; margin-top: 6px; color: var(--vip-muted); }
       .hero { text-align: center; padding: 8px 0 6px; }
       .photo {
         position: relative; width: 92px; height: 92px; margin: 0 auto 12px; padding: 0;
@@ -258,7 +275,11 @@ import { BasicInfoDraft, basicToPatch, prefsToPatch, toMember } from '../api/api
 })
 export class ProfilePage {
   vip = inject(VipService);
-  private api = inject(ApiService);
+  api = inject(ApiService);
+  arrivals = inject(ArrivalAlertsService);
+  private session = inject(SessionService);
+  private alerts = inject(AlertController);
+  togglingAlerts = signal(false);
   private router = inject(Router);
   private toast = inject(ToastController);
 
@@ -399,10 +420,60 @@ export class ProfilePage {
     this.router.navigateByUrl('/apply');
   }
 
-  logout(): void {
-    this.api.logout();
-    this.vip.logout();
-    this.router.navigateByUrl('/login');
+  async toggleAlerts(ev: Event): Promise<void> {
+    const toggle = ev.target as HTMLIonToggleElement;
+    if (toggle.checked === this.arrivals.active()) return; // we moved it, not the member
+    this.togglingAlerts.set(true);
+    try {
+      if (toggle.checked) {
+        // App stores require this explanation BEFORE the system permission prompt.
+        if (!(await this.explainLocation())) return;
+        const result = await this.arrivals.enable();
+        if (result === 'on') await this.showToast('Arrival alerts are on.', 'primary');
+        else if (result === 'error') await this.showToast('Couldn’t turn on alerts. Check that location is on, then try again.', 'danger');
+        else await this.offerSettings();
+      } else {
+        await this.arrivals.disable();
+        await this.showToast('Arrival alerts are off.', 'primary');
+      }
+    } catch {
+      await this.showToast('Couldn’t reach the server. Please try again.', 'danger');
+    } finally {
+      toggle.checked = this.arrivals.active();
+      this.togglingAlerts.set(false);
+    }
+  }
+
+  private async explainLocation(): Promise<boolean> {
+    const a = await this.alerts.create({
+      header: 'Let your venues know you’re close',
+      message:
+        'My VIP Clubs collects location data to alert your venues when you’re nearby, even when the app is closed or not in use. ' +
+        'Only venues you’re on the list for are alerted, and they never see where else you go. You can turn this off any time.',
+      buttons: [
+        { text: 'Not now', role: 'cancel' },
+        { text: 'Continue', role: 'confirm' },
+      ],
+    });
+    await a.present();
+    return (await a.onDidDismiss()).role === 'confirm';
+  }
+
+  private async offerSettings(): Promise<void> {
+    const a = await this.alerts.create({
+      header: 'One more step',
+      message: 'Set location to “Allow all the time” (Android) or “Always” (iPhone), then turn this on again.',
+      buttons: [
+        { text: 'Not now', role: 'cancel' },
+        { text: 'Open settings', handler: () => void this.arrivals.openSettings() },
+      ],
+    });
+    await a.present();
+  }
+
+  async logout(): Promise<void> {
+    await this.session.end();
+    await this.router.navigateByUrl('/login');
   }
 
   private async showToast(message: string, color: string): Promise<void> {

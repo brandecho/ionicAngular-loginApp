@@ -25,6 +25,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/admin.page').then((m) => m.AdminPage),
   },
   {
+    // A venue's view of one arriving VIP — opened by tapping the push.
+    path: 'arrival/:id',
+    loadComponent: () => import('./pages/arrival.page').then((m) => m.ArrivalPage),
+  },
+  {
     path: 'staff-status/:id',
     loadComponent: () => import('./pages/staff-status.page').then((m) => m.StaffStatusPage),
   },

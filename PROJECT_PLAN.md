@@ -10,7 +10,12 @@ Give members VIP access to venues they normally couldn't get into on their own
 so there's no line, and staff already know the guest's name and tastes. It's
 SMS-first (this industry lives on text, not email).
 
-## Current status (snapshot)
+> **Update, Dec 2026.** The backend, database and real sign-in are live, and arrival
+> alerts are built (Capacitor + geofencing + Pushwoosh; see `myvipclubs/NATIVE.md`).
+> Cordova is gone. Next: connect Pushwoosh and Firebase, then a one-venue walk test.
+> Where the sections below disagree, this note is current.
+
+## Current status (original snapshot)
 
 - **Branch:** `claude/my-vip-clubs-app-qhwtmc` (all work pushed here).
 - **Preview:** Netlify — connect the repo once (see `NETLIFY.md`). Auto-deploys

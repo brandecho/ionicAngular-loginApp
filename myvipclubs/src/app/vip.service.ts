@@ -47,11 +47,18 @@ export class VipService {
       const i = ms.findIndex((x) => x.id === m.id);
       if (i === -1) return [m, ...ms];
       const copy = [...ms];
-      copy[i] = m;
+      // Profile rows don't carry venue access; keep what setAccess() loaded.
+      copy[i] = { ...m, favoriteVenueIds: ms[i].favoriteVenueIds };
       return copy;
     });
     this._currentMemberId.set(m.id);
     this._authed.set(true);
+  }
+
+  /** Set which venues the signed-in member is on the list for. */
+  setAccess(venueIds: string[]): void {
+    this.updateMember(this._currentMemberId(), (m) => ({ ...m, favoriteVenueIds: venueIds }));
+    this._venues.update((vs) => vs.map((v) => ({ ...v, isMember: venueIds.includes(v.id) })));
   }
 
   /** Replace the venue catalogue with venues loaded from the API. */

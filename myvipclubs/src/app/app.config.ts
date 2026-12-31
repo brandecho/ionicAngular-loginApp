@@ -9,7 +9,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
     provideHttpClient(),
-    // Hash location works from Cordova's file://-style webview origin and keeps
+    // Hash location works inside the installed app's webview and keeps
     // deep links (e.g. #/manager/m1) resolvable there and on the web.
     provideRouter(routes, withComponentInputBinding(), withHashLocation()),
     provideIonicAngular({ mode: 'ios' }),

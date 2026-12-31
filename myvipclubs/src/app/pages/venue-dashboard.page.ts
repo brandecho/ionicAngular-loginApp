@@ -17,6 +17,9 @@ import {
   ToastController,
 } from '@ionic/angular/standalone';
 import { VipService } from '../vip.service';
+import { ApiArrivalCard } from '../api/api.models';
+import { ApiService } from '../api/api.service';
+import { SessionService } from '../session.service';
 import { AccountService } from '../accounts/account.service';
 import { NotificationService } from '../notify/notification.service';
 import { TierBadgeComponent } from '../components/tier-badge.component';
@@ -50,6 +53,11 @@ type Tab = 'tonight' | 'requests' | 'members' | 'team';
         </ion-buttons>
         <ion-title>{{ venue()?.name }}</ion-title>
         <ion-buttons slot="end">
+          @if (live) {
+            <ion-button (click)="signOut()" aria-label="Sign out">
+              <ion-icon slot="icon-only" name="log-out-outline"></ion-icon>
+            </ion-button>
+          }
           <ion-button (click)="openInbox()">
             <ion-icon slot="icon-only" name="notifications-outline"></ion-icon>
             @if (unread()) { <ion-badge color="danger" class="bell-badge">{{ unread() }}</ion-badge> }
@@ -80,7 +88,26 @@ type Tab = 'tonight' | 'requests' | 'members' | 'team';
           <!-- ============ TONIGHT ============ -->
           @case ('tonight') {
             <p class="lead">VIPs inbound right now — get the room ready.</p>
-            @if (arriving().length) {
+            @if (live) {
+              @for (a of liveArrivals(); track a.arrivalId) {
+                <button class="row arriving" (click)="openArrival(a.arrivalId)">
+                  <span class="avatar">
+                    @if (a.photoUrl) { <img class="face" [src]="a.photoUrl" alt="" /> }
+                    @else { <ion-icon name="person-circle-outline"></ion-icon> }
+                  </span>
+                  <div class="body">
+                    <span class="name">{{ a.name }}</span>
+                    <div class="sub">
+                      @if (vip.tierById(a.tier ?? ''); as t) { <app-tier-badge [tier]="t"></app-tier-badge> }
+                      <span class="eta">{{ a.welcomed ? 'Welcomed' : a.kind === 'arrived' ? 'Here' : 'Nearby' }} · {{ a.minutesAgo }} min ago</span>
+                    </div>
+                  </div>
+                  <ion-icon class="go" name="chevron-forward-outline"></ion-icon>
+                </button>
+              } @empty {
+                <div class="empty"><ion-icon name="pulse-outline"></ion-icon><p>{{ liveError() || 'No VIPs yet tonight. This list updates by itself.' }}</p></div>
+              }
+            } @else if (arriving().length) {
               @for (a of arriving(); track a.member.id) {
                 <button class="row arriving" (click)="openMember(a.member.id)">
                   <span class="avatar" [style.--tier-color]="vip.tierForMember(a.member).color">{{ a.member.photo }}</span>
@@ -190,6 +217,8 @@ type Tab = 'tonight' | 'requests' | 'members' | 'team';
   `,
   styles: [
     `
+      .arriving .avatar ion-icon { font-size: 34px; color: var(--vip-muted); }
+      .face { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
       .page { padding: 12px 18px 28px; max-width: 620px; margin: 0 auto; }
       .lead { color: var(--vip-muted); font-size: 13.5px; margin: 4px 2px 16px; }
       .sub-label { color: var(--vip-muted); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 700; margin: 8px 2px 12px; }
@@ -243,6 +272,44 @@ export class VenueDashboardPage {
 
   private venueId = signal<string>('');
   tab = signal<Tab>('tonight');
+
+  /** Signed in for real (as opposed to a demo persona). */
+  private api = inject(ApiService);
+  private session = inject(SessionService);
+  readonly live = this.api.isLoggedIn();
+  liveArrivals = signal<ApiArrivalCard[]>([]);
+  liveError = signal('');
+  private timer?: ReturnType<typeof setInterval>;
+
+  ionViewWillEnter(): void {
+    if (!this.live) return;
+    void this.refresh();
+    this.timer = setInterval(() => void this.refresh(), 30_000);
+  }
+
+  ionViewWillLeave(): void {
+    clearInterval(this.timer);
+  }
+
+  private async refresh(): Promise<void> {
+    try {
+      this.liveArrivals.set(await this.api.venueArrivals(this.venueId()));
+      this.liveError.set('');
+    } catch (e) {
+      if ((e as { status?: number })?.status === 401) return this.signOut();
+      this.liveError.set('Couldn’t load arrivals. Trying again shortly.');
+    }
+  }
+
+  openArrival(id: string): void {
+    this.router.navigate(['/arrival', id]);
+  }
+
+  async signOut(): Promise<void> {
+    clearInterval(this.timer);
+    await this.session.end();
+    await this.router.navigateByUrl('/login');
+  }
 
   @Input() set id(value: string) {
     this.venueId.set(value);

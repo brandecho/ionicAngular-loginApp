@@ -17,6 +17,9 @@ Twilio  ◄───┘        (this PHP API)
 - `GET  /api/members/me` · `PATCH /api/members/me` — member profile (JWT required)
 - `GET  /api/venues` · `GET /api/venues/{id}`
 - `POST /api/venues/{id}/request` — member requests access (notifies venue + SMS)
+- `POST /api/arrivals` — geofence report or "I'm here" (alerts the venue team by push)
+- `GET  /api/venues/{id}/arrivals` · `GET /api/arrivals/{id}` · `POST /api/arrivals/{id}/welcome` — venue team
+- `POST`/`DELETE /api/members/me/arrival-alerts` · `GET /api/members/me/venues`
 - `POST /api/webhooks/jotform` — membership-application intake
 
 ## Layout

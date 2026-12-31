@@ -64,6 +64,7 @@ export interface ApiMemberRow {
   do_not_share?: string | null;
   additional_notes?: string | null;
   consent_share_with_venues?: number | boolean | null;
+  arrival_alerts?: number | boolean | null;
   [key: string]: unknown;
 }
 
@@ -81,4 +82,29 @@ export interface ApiVenueRow {
   tier_required?: string | null;
   status?: string | null;
   [key: string]: unknown;
+}
+
+/** Result of reporting an arrival. `reason` says why nobody was alerted. */
+export interface ApiArrivalResult {
+  ok: boolean;
+  alerted: boolean;
+  via?: 'push' | 'sms';
+  people?: number;
+  reason?: string;
+  arrivalId?: string | null;
+}
+
+/** What a venue's team sees about an arriving VIP. */
+export interface ApiArrivalCard {
+  arrivalId: string;
+  venueId: string | null;
+  venueName: string | null;
+  kind: 'nearby' | 'arrived';
+  minutesAgo: number;
+  welcomed: boolean;
+  name: string;
+  tier: string | null;
+  photoUrl: string | null;
+  sharing: boolean;
+  preferences: Record<string, string | null> | null;
 }

@@ -22,7 +22,7 @@ import { AccountService } from '../accounts/account.service';
 import { StaffRole } from '../accounts/account.models';
 import { Venue } from '../models';
 import { ApiService } from '../api/api.service';
-import { toMember, toVenue } from '../api/api.mappers';
+import { SessionService } from '../session.service';
 
 type Role = 'member' | 'venue' | 'staff';
 type Step = 'choose' | 'form' | 'done';
@@ -174,6 +174,7 @@ export class RegisterPage {
   private vip = inject(VipService);
   private accounts = inject(AccountService);
   private api = inject(ApiService);
+  private session = inject(SessionService);
   private router = inject(Router);
   private toast = inject(ToastController);
 
@@ -226,19 +227,13 @@ export class RegisterPage {
       this.busy.set(true);
       try {
         // Create the account in the live database on the server.
-        await this.api.register({
+        const acct = await this.api.register({
           name: this.f.name,
           email: this.f.email,
           phone: this.f.phone,
           password: this.f.password,
         });
-        try {
-          this.vip.setVenues((await this.api.venues()).map(toVenue));
-        } catch {
-          /* venues optional */
-        }
-        const row = await this.api.me();
-        this.vip.setCurrentMember(toMember(row));
+        await this.session.begin(acct);
         // Quick sign-up done — send them straight to the membership application.
         this.router.navigateByUrl('/apply');
       } catch (err) {

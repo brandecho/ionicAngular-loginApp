@@ -19,3 +19,8 @@ CREATE TABLE IF NOT EXISTS arrivals (
 
 ALTER TABLE members
   ADD COLUMN arrival_alerts TINYINT(1) NOT NULL DEFAULT 0 AFTER consent_share_with_venues;
+
+-- 250 m is too small to beat someone to the door; start venues at 500 m.
+-- Only venues still on the old default change. Adjust any venue in the admin panel.
+ALTER TABLE venues ALTER COLUMN geofence_radius SET DEFAULT 500;
+UPDATE venues SET geofence_radius = 500 WHERE geofence_radius = 250 OR geofence_radius IS NULL;
